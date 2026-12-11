@@ -1,0 +1,17 @@
+# HTTPS for the dashboard, used by the "tls" profile in compose.yaml.
+#
+# TLS_HOSTNAME is the name or address people type to reach the dashboard. The certificate comes
+# from Caddy's own local authority, which works for LAN names and addresses; browsers warn until
+# that authority is trusted. For a public domain name, remove the "tls internal" line and Caddy
+# obtains a certificate from Let's Encrypt instead (that needs port 80 published as well).
+{
+	auto_https disable_redirects
+	# Browsers that connect by IP address send no server name; answer them with this certificate.
+	default_sni {$TLS_HOSTNAME}
+}
+
+https://{$TLS_HOSTNAME} {
+	tls internal
+	encode gzip
+	reverse_proxy starlink:8080
+}

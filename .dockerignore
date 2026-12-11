@@ -1,8 +1,9 @@
 *
 !Dockerfile
 !LICENSE
-!server.py
 !requirements.txt
+!starlink_monitor
+!starlink_monitor/*.py
 !static
 !static/**
 !dish-client
@@ -11,3 +12,6 @@
 !dish-client/LICENSE
 !dish-client/src
 !dish-client/src/**
+**/._*
+**/.DS_Store
+**/__pycache__

@@ -1,4 +1,33 @@
+# Local configuration and secrets
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+secrets/
+compose.override.yaml
+docker-compose.override.yml
+
+# Build output and caches
 __pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
+.venv/
+venv/
 dish-client/target/
+
+# Editors and operating systems
 .DS_Store
+._*
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+.claude/
