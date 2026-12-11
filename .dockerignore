@@ -1,0 +1,13 @@
+*
+!Dockerfile
+!LICENSE
+!server.py
+!requirements.txt
+!static
+!static/**
+!dish-client
+!dish-client/Cargo.toml
+!dish-client/Cargo.lock
+!dish-client/LICENSE
+!dish-client/src
+!dish-client/src/**

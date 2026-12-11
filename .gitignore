@@ -1,0 +1,4 @@
+.env
+__pycache__/
+dish-client/target/
+.DS_Store

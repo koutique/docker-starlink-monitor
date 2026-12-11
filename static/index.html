@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Starlink Monitor</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-dish" viewBox="0 0 24 24"><path d="M4 5a8.6 8.6 0 0 0 11 11L4 5Zm3 12-3 4m5-3 1 3m1-12 4-4m0 0h.01M14 2a8 8 0 0 1 8 8m-8-4a4 4 0 0 1 4 4"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v15m-5-5 5 5 5-5"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V5m-5 5 5-5 5 5"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+    <symbol id="i-view" viewBox="0 0 24 24"><path d="M4 16a8 8 0 0 1 16 0M3 20h18M12 3v3M4 7l2 2m14-2-2 2"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22S4.5 18 4.5 12V6L12 3l7.5 3v6C19.5 18 12 22 12 22Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 6v5h-5m5-.5A8 8 0 0 0 6 6.5M4 18v-5h5m-5 .5a8 8 0 0 0 14 4"/></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9m-4.9-6.1a8 8 0 1 0 9.8 0"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="#overview" aria-label="Starlink Monitor overview">
+        <span class="brand-icon"><svg class="icon" aria-hidden="true"><use href="#i-dish"/></svg></span>
+        <span>Starlink<span class="brand-secondary"> Monitor</span></span>
+      </a>
+      <nav aria-label="Dashboard">
+        <a href="#overview" aria-current="location">Overview</a>
+        <a href="#alignment">Alignment</a>
+        <a href="#health">Health</a>
+      </nav>
+      <span class="tag" id="connection"><i></i><span id="connection-text">Connecting</span></span>
+    </div>
+  </header>
+
+  <main class="shell" id="overview">
+    <div class="page-heading">
+      <div>
+        <h1>Dish overview</h1>
+        <div class="source"><span id="target">Starlink dish</span><span class="source-separator" aria-hidden="true">/</span><span>10 s refresh</span></div>
+      </div>
+      <button class="button" type="button" id="refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</button>
+    </div>
+
+    <p id="connection-error" class="notice" role="status" hidden></p>
+
+    <section class="metrics" aria-label="Connection metrics">
+      <article class="card metric">
+        <div class="metric-heading"><h2>Downlink</h2><span class="metric-icon down"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></span></div>
+        <p class="metric-value"><strong id="downlink">—</strong><span>Mbps</span></p>
+        <p class="muted">Dish download rate</p>
+      </article>
+      <article class="card metric">
+        <div class="metric-heading"><h2>Uplink</h2><span class="metric-icon up"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg></span></div>
+        <p class="metric-value"><strong id="uplink">—</strong><span>Mbps</span></p>
+        <p class="muted">Dish upload rate</p>
+      </article>
+      <article class="card metric">
+        <div class="metric-heading"><h2>Latency</h2><span class="metric-icon"><svg class="icon" aria-hidden="true"><use href="#i-pulse"/></svg></span></div>
+        <p class="metric-value"><strong id="latency">—</strong><span>ms</span></p>
+        <p class="muted">Dish to network PoP</p>
+      </article>
+      <article class="card metric">
+        <div class="metric-heading"><h2>Obstruction</h2><span class="metric-icon"><svg class="icon" aria-hidden="true"><use href="#i-view"/></svg></span></div>
+        <p class="metric-value"><strong id="obstruction">—</strong><span>%</span></p>
+        <p class="muted" id="obstruction-note">Sky obstruction</p>
+      </article>
+    </section>
+
+    <div class="summary-grid">
+      <section class="card panel traffic" aria-labelledby="traffic-title">
+        <div class="panel-heading">
+          <div><h2 id="traffic-title">Traffic</h2><p class="muted">Last 5 minutes · Mbps</p></div>
+          <div class="legend"><span><i class="down-dot"></i>Downlink</span><span><i class="up-dot"></i>Uplink</span></div>
+        </div>
+        <div id="chart" class="chart">
+          <svg id="plot" role="img" aria-label="Dish traffic over the past five minutes"></svg>
+          <p id="plot-status" class="plot-status">Waiting for dish readings…</p>
+        </div>
+        <div class="chart-time" aria-hidden="true"><span>5 min ago</span><span>Now</span></div>
+      </section>
+
+      <section class="card panel device" aria-labelledby="device-title">
+        <div class="panel-heading">
+          <div><h2 id="device-title">Dish status</h2><p class="muted" id="hardware-top">Starlink terminal</p></div>
+          <span class="panel-icon"><svg class="icon" aria-hidden="true"><use href="#i-dish"/></svg></span>
+        </div>
+        <dl class="readings">
+          <div><dt>Uptime</dt><dd id="uptime">—</dd></div>
+          <div><dt>Packet drop</dt><dd id="drop">—</dd></div>
+          <div><dt>Signal above noise</dt><dd id="snr">—</dd></div>
+          <div><dt>Ethernet link</dt><dd id="ethernet">—</dd></div>
+          <div><dt>GPS satellites</dt><dd id="gps">—</dd></div>
+          <div><dt>Dish elevation</dt><dd id="elevation">—</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <div class="details-grid">
+      <section class="card panel" aria-labelledby="alignment-title" id="alignment">
+        <div class="panel-heading">
+          <div><h2 id="alignment-title">Alignment</h2><p class="muted" id="alignment-note">Dish positioning data</p></div>
+          <span class="panel-icon"><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg></span>
+        </div>
+        <div class="adjustments">
+          <div><span>Tilt adjustment</span><strong id="tilt-change">—</strong></div>
+          <div><span>Rotation adjustment</span><strong id="azimuth-change">—</strong></div>
+        </div>
+        <dl class="readings">
+          <div><dt>Current tilt</dt><dd id="tilt">—</dd></div>
+          <div><dt>Elevation, current → target</dt><dd id="alignment-elevation">—</dd></div>
+          <div><dt>Azimuth, current → target</dt><dd id="azimuth">—</dd></div>
+          <div><dt>Attitude</dt><dd id="attitude">—</dd></div>
+        </dl>
+      </section>
+
+      <section class="card panel" aria-labelledby="health-title" id="health">
+        <div class="panel-heading">
+          <div><h2 id="health-title">Health &amp; alerts</h2><p class="muted" id="health-summary">Waiting for dish readings</p></div>
+          <span class="panel-icon"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg></span>
+        </div>
+        <ul class="alerts" id="alerts"></ul>
+        <dl class="readings">
+          <div><dt>Snow melt mode</dt><dd id="snow">—</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <section class="card panel terminal" aria-labelledby="terminal-title">
+      <div>
+        <h2 id="terminal-title">Terminal information</h2>
+        <dl class="terminal-info">
+          <div><dt>Hardware</dt><dd id="hardware">—</dd></div>
+          <div><dt>Firmware</dt><dd id="software">—</dd></div>
+          <div><dt>Dish ID</dt><dd id="dish-id">—</dd></div>
+        </dl>
+      </div>
+      <div class="terminal-controls">
+        <button class="button danger" type="button" id="reboot" disabled><svg class="icon" aria-hidden="true"><use href="#i-power"/></svg>Reboot dish</button>
+        <p class="muted" id="reboot-note"></p>
+        <p class="muted" id="action-status" role="status" hidden></p>
+      </div>
+    </section>
+
+    <footer><span>Starlink Monitor</span><span id="last-update">Waiting for first refresh</span></footer>
+  </main>
+
+  <dialog id="reboot-dialog" aria-labelledby="reboot-title">
+    <h2 id="reboot-title">Reboot the dish?</h2>
+    <p>Internet service will be interrupted while the dish restarts.</p>
+    <div class="dialog-actions">
+      <button type="button" class="button" id="reboot-cancel" autofocus>Cancel</button>
+      <button type="button" class="button danger" id="reboot-confirm">Reboot dish</button>
+    </div>
+  </dialog>
+</body>
+</html>
