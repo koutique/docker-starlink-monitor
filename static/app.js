@@ -73,7 +73,9 @@ function element(tag, text, attributes = {}) {
 
 // -- status ---------------------------------------------------------------------------------
 
-function renderAlignment(alignment) {
+// `live` is set for readings from the live stream: they come ten times a second, so the large
+// numbers show one decimal (the second one only flickers) and the aiming dot follows them.
+function renderAlignment(alignment, live = false) {
   const a = alignment ?? {};
   const azimuth = a.target_azimuth - a.azimuth;
   const rotation = ((azimuth + 180) % 360 + 360) % 360 - 180;
@@ -81,9 +83,13 @@ function renderAlignment(alignment) {
   const complete = [a.elevation, a.target_elevation, a.azimuth, a.target_azimuth].every(Number.isFinite);
   const guidance = complete && (a.elevation !== 0 || a.target_elevation !== 0);
   const aligned = guidance && Math.abs(tilt) < 1 && Math.abs(rotation) < 1;
-  set("alignment-note", aligned ? "Dish is well aligned" : guidance ? "Dish positioning data" : "Alignment data unavailable");
-  set("tilt-change", guidance ? unit(Math.abs(tilt), tilt < 0 ? "° ↓" : tilt > 0 ? "° ↑" : "°", 2) : blank);
-  set("azimuth-change", guidance ? unit(Math.abs(rotation), rotation < 0 ? "° ↶" : rotation > 0 ? "° ↻" : "°", 2) : blank);
+  set("alignment-note", live
+    ? "Live · " + liveRate() + " readings/s · " + (aligned ? "well aligned" : guidance ? "aligning" : "no alignment data")
+    : aligned ? "Dish is well aligned" : guidance ? "Dish positioning data" : "Alignment data unavailable");
+  const digits = live ? 1 : 2;
+  set("tilt-change", guidance ? unit(Math.abs(tilt), tilt < 0 ? "° ↓" : tilt > 0 ? "° ↑" : "°", digits) : blank);
+  set("azimuth-change", guidance ? unit(Math.abs(rotation), rotation < 0 ? "° ↶" : rotation > 0 ? "° ↻" : "°", digits) : blank);
+  if (live) aim(guidance ? -rotation : null, guidance ? -tilt : null, aligned);
   set("tilt", unit(a.tilt, "°", 2));
   set("alignment-elevation", complete ? unit(a.elevation, "°", 2) + " → " + unit(a.target_elevation, "°", 2) : blank);
   set("azimuth", complete ? unit(a.azimuth, "°", 2) + " → " + unit(a.target_azimuth, "°", 2) : blank);
@@ -149,7 +155,7 @@ function renderStatus() {
   set("sky-interruption", Number.isFinite(obstruction.avg_duration_s) && Number.isFinite(obstruction.avg_interval_s)
     ? duration(obstruction.avg_duration_s) + " every " + roughly(obstruction.avg_interval_s) : blank);
 
-  renderAlignment(dish.alignment);
+  if (!liveMode) renderAlignment(dish.alignment);   // in alignment mode the live stream owns the card
   renderHealth(snapshot.health ?? []);
   renderControls();
   followReboot(online, dish);
@@ -159,6 +165,116 @@ function renderStatus() {
   set("last-update", snapshot.checked_at
     ? "Last checked " + clock(new Date(snapshot.checked_at), true) : "Last check failed");
 }
+
+// -- live alignment -------------------------------------------------------------------------
+
+const LIVE_LIMIT_MS = 30 * 60 * 1000;   // a forgotten page should not keep the dish busy for ever
+const LIVE_STALE_MS = 3000;
+const AIM_RADIUS = 96;                  // the outer ring of the aiming circle, in SVG units
+const AIM_RANGE = 20;                   // ... and the degrees it stands for
+
+let liveMode = false;       // alignment mode is switched on
+let liveSource = null;      // the open event stream, while the page is visible
+let liveSince = 0;          // when alignment mode was switched on
+let liveAt = 0;             // when the last live reading arrived
+let liveArrivals = [];      // arrival times within the last second, for the rate shown
+let liveCheck;
+let liveRetry;
+
+// The dot shows where the dish points relative to its target, as seen from behind the dish:
+// x is the azimuth error (right: turned too far clockwise), y the elevation error (up: too high).
+// The scale is a square root, so the last degree near the centre is as easy to see as the
+// first ten at the edge.
+function aim(x, y, aligned) {
+  const dot = $("aim-dot");
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    dot.dataset.state = "stale";
+    return;
+  }
+  const distance = Math.hypot(x, y);
+  const scale = distance > 0 ? AIM_RADIUS * Math.sqrt(Math.min(distance, AIM_RANGE) / AIM_RANGE) / distance : 0;
+  dot.setAttribute("cx", (x * scale).toFixed(1));
+  dot.setAttribute("cy", (-y * scale).toFixed(1));
+  dot.dataset.state = aligned ? "aligned" : distance > AIM_RANGE ? "outside" : "off";
+}
+
+// From the spacing of the last second's readings, so it does not flicker between 10 and 11.
+function liveRate() {
+  const count = liveArrivals.length;
+  return count > 1 ? Math.round((count - 1) * 1000 / (liveArrivals[count - 1] - liveArrivals[0] || 1)) : count;
+}
+
+function openLive() {
+  if (!liveMode || liveSource || document.hidden) return;
+  clearTimeout(liveRetry);
+  const source = new EventSource("/api/alignment/live");
+  liveSource = source;
+  source.onmessage = (event) => {
+    let reading;
+    try { reading = JSON.parse(event.data); } catch { return; }
+    const now = Date.now();
+    liveAt = now;
+    liveArrivals.push(now);
+    while (liveArrivals[0] <= now - 1000) liveArrivals.shift();
+    if (reading.error) {
+      set("alignment-note", "Live · " + reading.error);
+      $("aim-dot").dataset.state = "stale";
+    } else {
+      renderAlignment(reading.alignment, true);
+    }
+  };
+  source.onerror = () => {
+    // The browser reconnects by itself after a dropped stream. A refused one (too many pages
+    // following, or signed out) is closed for good, so try again a little later.
+    if (source.readyState === EventSource.CLOSED) {
+      closeLive();
+      set("alignment-note", "Live · the stream was refused, trying again…");
+      liveRetry = setTimeout(openLive, 5000);
+    }
+  };
+}
+
+function closeLive() {
+  liveSource?.close();
+  liveSource = null;
+  clearTimeout(liveRetry);
+}
+
+function checkLive() {
+  const now = Date.now();
+  if (now - liveSince > LIVE_LIMIT_MS) {
+    setLive(false, "Live alignment stopped after 30 minutes.");
+    return;
+  }
+  while (liveArrivals.length && liveArrivals[0] <= now - 1000) liveArrivals.shift();
+  if (liveSource && now - liveAt > LIVE_STALE_MS) {
+    $("aim-dot").dataset.state = "stale";
+    set("alignment-note", liveAt ? "Live · waiting for the dish…" : "Live · connecting…");
+  }
+}
+
+function setLive(on, note) {
+  liveMode = on;
+  $("live-toggle").setAttribute("aria-pressed", String(on));
+  $("aim").hidden = !on;
+  $("alignment").classList.toggle("alignment-live", on);
+  clearInterval(liveCheck);
+  if (on) {
+    liveSince = Date.now();
+    liveAt = 0;
+    liveArrivals = [];
+    $("aim-dot").dataset.state = "stale";
+    set("alignment-note", "Live · connecting…");
+    openLive();
+    liveCheck = setInterval(checkLive, 500);
+  } else {
+    closeLive();
+    renderAlignment(snapshot?.dish?.alignment);
+    if (note) set("alignment-note", note);
+  }
+}
+
+$("live-toggle").addEventListener("click", () => setLive(!liveMode));
 
 // -- charts ---------------------------------------------------------------------------------
 
@@ -559,8 +675,13 @@ for (const button of document.querySelectorAll(".ranges button")) {
 
 // A hidden tab stops polling; the server keeps recording, so nothing is lost.
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) clearTimeout(timer);
-  else refresh();
+  if (document.hidden) {
+    clearTimeout(timer);
+    closeLive();   // the dish reader stops when no page is following it
+  } else {
+    refresh();
+    openLive();
+  }
 });
 
 function updateNav() {

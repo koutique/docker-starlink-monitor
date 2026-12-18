@@ -8,6 +8,7 @@ import os
 import sys
 
 from .dish import DemoDish, Dish
+from .live import LiveAlignment
 from .monitor import Monitor
 from .notify import Notifier
 from .settings import SettingsError, load
@@ -52,7 +53,7 @@ def create(environ):
         controls,
         "on" if notifier else "off",
     )
-    return Application(settings, monitor)
+    return Application(settings, monitor, live=LiveAlignment(dish))
 
 
 application = create(os.environ)

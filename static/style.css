@@ -126,7 +126,20 @@ dd { font-size: .86rem; text-align: right; overflow-wrap: anywhere; font-variant
 .adjustments { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
 .adjustments > div { border: 1px solid var(--line); border-radius: 8px; background: var(--inset); padding: 10px 12px; }
 .adjustments span { display: block; color: var(--muted); font-size: .8rem; }
-.adjustments strong { display: block; color: var(--accent); margin-top: 3px; font-size: 1.3rem; font-weight: 650; }
+.adjustments strong { display: block; color: var(--accent); margin-top: 3px; font-size: 1.3rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.alignment-live .adjustments strong { font-size: 1.9rem; }
+.live-toggle { min-height: 34px; padding: 6px 11px; gap: 6px; }
+.live-toggle[aria-pressed="true"], .live-toggle[aria-pressed="true"]:hover:not(:disabled) { color: #1b2b15; background: var(--accent); border-color: var(--accent); }
+.aim { display: grid; grid-template-columns: minmax(0, 230px) minmax(0, 1fr); gap: 14px; align-items: center; margin-bottom: 12px; }
+.aim svg { display: block; width: 100%; aspect-ratio: 1; }
+.aim p { font-size: .8rem; }
+.aim-zone { fill: rgba(190, 245, 122, .14); stroke: var(--accent); stroke-width: 1.2; }
+.aim-ring, .aim-axis { fill: none; stroke: var(--line); stroke-width: 1; }
+.aim-label { fill: var(--muted); font-size: 8px; }
+.aim-dot { fill: var(--warning); stroke: var(--surface); stroke-width: 2.5; }
+.aim-dot[data-state="aligned"] { fill: var(--accent); }
+.aim-dot[data-state="outside"] { fill: var(--danger); }
+.aim-dot[data-state="stale"] { fill: var(--muted); }
 .alerts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 0; margin: 0 0 12px; list-style: none; }
 .alerts li { display: flex; align-items: baseline; gap: 7px; font-size: .81rem; color: var(--muted); }
 .alerts li[data-level="ok"] i { color: var(--accent); }
@@ -193,6 +206,8 @@ dialog::backdrop { background: rgb(0 0 0 / 65%); }
   .terminal { display: block; }
   .terminal-controls { margin-top: 15px; text-align: left; }
   .control-row { justify-content: start; }
+  .aim { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+  .aim svg { max-width: 260px; }
 }
 @media (max-width: 355px) {
   .source-separator, .source span:last-child { display: none; }

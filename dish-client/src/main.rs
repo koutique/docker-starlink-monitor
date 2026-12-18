@@ -12,13 +12,17 @@ use starlink_grpc_client::space_x::api::device::{
 };
 use starlink_grpc_client::space_x::api::satellites::network::UtDisablementCode;
 use starlink_grpc_client::space_x::api::telemetron::public::integrations::RateLimitReason;
+use std::io::Write;
 use std::time::Duration;
+use tokio::time::MissedTickBehavior;
 use tonic::transport::{Channel, Endpoint};
 use tonic::Code;
 
 const OVERALL_TIMEOUT: Duration = Duration::from_secs(8);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(6);
+/// After a failed read, `watch` waits this long before it reconnects.
+const WATCH_RETRY: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Command {
@@ -30,6 +34,8 @@ enum Command {
     /// Set the snow melt mode given with --mode.
     SnowMelt,
     ClearObstructionMap,
+    /// Stream alignment readings, one JSON line each, until whoever reads them goes away.
+    Watch,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -63,6 +69,10 @@ struct Args {
     /// Snow melt mode for the snow-melt command.
     #[arg(long, value_enum)]
     mode: Option<SnowMelt>,
+
+    /// Milliseconds between readings for the watch command (50 to 5000).
+    #[arg(long, value_name = "MS", default_value_t = 100)]
+    interval_ms: u64,
 }
 
 /// An error reported to the caller as JSON. `kind` lets the dashboard pick its own wording.
@@ -114,17 +124,65 @@ macro_rules! enum_name {
 
 fn main() {
     let args = Args::parse();
-    let output = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-        Ok(runtime) => runtime.block_on(async {
-            match tokio::time::timeout(OVERALL_TIMEOUT, run(&args)).await {
-                Ok(Ok(value)) => value,
-                Ok(Err(failure)) => failure.json(),
-                Err(_) => Failure::new("timeout", "The dish did not respond within 8 seconds.").json(),
-            }
-        }),
-        Err(error) => Failure::new("internal", format!("Could not start the gRPC client: {error}")).json(),
+    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            println!("{}", Failure::new("internal", format!("Could not start the gRPC client: {error}")).json());
+            return;
+        }
     };
+    if matches!(args.command, Command::Watch) {
+        // Runs until stdout is closed, so the 8-second limit of the one-shot commands does not apply.
+        runtime.block_on(watch(&args));
+        return;
+    }
+    let output = runtime.block_on(async {
+        match tokio::time::timeout(OVERALL_TIMEOUT, run(&args)).await {
+            Ok(Ok(value)) => value,
+            Ok(Err(failure)) => failure.json(),
+            Err(_) => Failure::new("timeout", "The dish did not respond within 8 seconds.").json(),
+        }
+    });
     println!("{output}");
+}
+
+/// Reads the dish's alignment over one connection, as often as `--interval-ms` allows, and prints
+/// each reading as a JSON line. A failed read prints an error line; the next one reconnects.
+/// Stops when stdout is closed, which is how the dashboard ends the stream.
+async fn watch(args: &Args) {
+    let mut ticker = tokio::time::interval(Duration::from_millis(args.interval_ms.clamp(50, 5000)));
+    ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut client: Option<Client> = None;
+    let mut stdout = std::io::stdout().lock();
+    loop {
+        ticker.tick().await;
+        let reading = match client.as_mut() {
+            Some(connected) => alignment_reading(connected).await,
+            None => match connect(&args.address).await {
+                Ok(connected) => alignment_reading(client.insert(connected)).await,
+                Err(failure) => Err(failure),
+            },
+        };
+        let failed = reading.is_err();
+        let line = reading.unwrap_or_else(|failure| failure.json());
+        if writeln!(stdout, "{line}").and_then(|()| stdout.flush()).is_err() {
+            return;
+        }
+        if failed {
+            client = None;
+            tokio::time::sleep(WATCH_RETRY).await;
+            ticker.reset();
+        }
+    }
+}
+
+async fn alignment_reading(client: &mut Client) -> Result<Value> {
+    let status = dish_status(client).await?;
+    Ok(json!({
+        "alignment": status["alignment"],
+        "state": status["state"],
+        "obstructed": status["obstruction"]["currently"],
+    }))
 }
 
 async fn run(args: &Args) -> Result<Value> {
@@ -183,6 +241,7 @@ async fn run(args: &Args) -> Result<Value> {
                 _ => Err(unexpected()),
             }
         }
+        Command::Watch => Err(Failure::new("internal", "watch streams its readings and is not run here.")),
     }
 }
 

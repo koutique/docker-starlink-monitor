@@ -12,7 +12,7 @@ The screenshots show demo mode, which uses sample data.
 - **History**: traffic, latency and packet drop over the last 15 minutes, 1 hour, 6 hours or 24 hours. The monitor fills the charts from the dish's own per-second buffer, so they have no gaps between polls.
 - **Outages and events**: every outage the dish reports, with cause and duration, next to the monitor's own log of lost and restored service, alerts, restarts, firmware changes and dish commands.
 - **Health**: all alerts the dish raises, plus speed restrictions, pending updates, weak signal and account or service state.
-- **Alignment and sky view**: tilt and rotation guidance, and the dish's obstruction map.
+- **Alignment and sky view**: tilt and rotation guidance, and the dish's obstruction map. Press **Live** on the Alignment card while you move the dish: the guidance and an aiming circle then follow it about ten times a second.
 - **Dish controls** for the administrator: reboot, stow and unstow, snow melt mode, obstruction map reset.
 - **Monitoring hooks**: a Prometheus `/metrics` page and an optional webhook for events.
 
@@ -174,6 +174,7 @@ scrape_configs:
 
 ## Good to know
 
+- Live alignment keeps one extra connection to the dish open while a page has it switched on, and closes it a few seconds after the last such page is closed or hidden. Up to four pages can follow it at once, and it switches itself off after 30 minutes.
 - History, outages and the event log live in memory and start again when the container restarts. After a restart the charts are refilled with what the dish still holds, about the last 15 minutes.
 - Fields appear when the dish firmware supplies them. Dishes without motors show no stow control.
 - Dish commands go to the same local API the Starlink app uses. Firmware decides whether to accept them; when the dish refuses, the dashboard shows the refusal.

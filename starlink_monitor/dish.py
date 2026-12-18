@@ -8,6 +8,7 @@ import time
 CLIENT = "starlink-dish"
 SNOW_MELT_MODES = {"AUTO": "auto", "ALWAYS_ON": "always-on", "ALWAYS_OFF": "always-off"}
 ACTIONS = ("reboot", "stow", "unstow", "snow-melt", "clear-obstruction-map")
+LIVE_INTERVAL_MS = 100       # live alignment: about ten readings a second
 
 ALERT_FLAGS = (
     "motors_stuck", "thermal_throttle", "thermal_shutdown", "power_supply_thermal_throttle",
@@ -29,9 +30,10 @@ class DishError(Exception):
 class Dish:
     """Runs the gRPC client once per request and returns its JSON answer."""
 
-    def __init__(self, url, run=subprocess.run):
+    def __init__(self, url, run=subprocess.run, popen=subprocess.Popen):
         self.url = url
         self.run = run
+        self.popen = popen
 
     def _call(self, command, *options):
         try:
@@ -67,6 +69,32 @@ class Dish:
             raise DishError("The dish API returned no telemetry.", "invalid")
         return dish
 
+    def watch(self, interval_ms=LIVE_INTERVAL_MS):
+        """Alignment readings over one dish connection, as they arrive, until the generator is closed.
+
+        A reading the dish could not give arrives as {"error": ..., "kind": ...}; the client then
+        reconnects by itself. Closing the generator ends the client.
+        """
+        try:
+            process = self.popen(
+                [CLIENT, "watch", "-d", self.url, "--interval-ms", str(int(interval_ms))],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
+            )
+        except FileNotFoundError as error:
+            raise DishError("The Starlink gRPC client is missing from this installation.", "internal") from error
+        try:
+            for line in process.stdout:
+                try:
+                    reading = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(reading, dict):
+                    yield reading
+        finally:
+            process.kill()
+            process.stdout.close()
+            process.wait()
+
     def control(self, action, mode=None):
         if action not in ACTIONS:
             raise DishError("Unknown dish command.", "invalid")
@@ -95,8 +123,9 @@ class DemoDish:
     BOOT_SECONDS = 45                # ... and the link returns after this long
     MAP_SIZE = 123
 
-    def __init__(self, clock=time.time):
+    def __init__(self, clock=time.time, sleep=time.sleep):
         self.clock = clock
+        self.sleep = sleep
         self.started_at = clock() - 502423   # when the simulated dish booted
         self.online_at = self.started_at     # when its link came up
         self.rebooted = False
@@ -232,6 +261,28 @@ class DemoDish:
         if obstruction_map:
             dish["obstruction_map"] = self._map(now)
         return dish
+
+    def watch(self, interval_ms=LIVE_INTERVAL_MS):
+        """Live alignment as if someone were turning and tilting the dish towards its target."""
+        while True:
+            now = self.clock()
+            if self.rebooted and now - self.started_at < self.SILENT_SECONDS:
+                yield {"error": "The dashboard could not reach the dish on its gRPC port.", "kind": "unreachable"}
+            else:
+                # Large swings that settle near the target and start again every two minutes.
+                settle = math.exp(-(now % 120) / 30)
+                tilt = 6 * settle * math.cos(now / 2.3) + 0.15 * math.sin(now * 7)
+                rotation = 11 * settle * math.sin(now / 3.1) + 0.2 * math.sin(now * 5)
+                yield {
+                    "alignment": {
+                        "attitude": "FILTER_CONVERGED", "actuator_state": "ACTUATOR_STATE_IDLE",
+                        "tilt": round(13.4 + tilt, 3), "elevation": round(68.6 - tilt, 3), "target_elevation": 68.6,
+                        "azimuth": round(14.9 - rotation, 3), "target_azimuth": 14.9,
+                    },
+                    "state": "STOWED" if self.stowed else "CONNECTED",
+                    "obstructed": False,
+                }
+            self.sleep(interval_ms / 1000)
 
     def control(self, action, mode=None):
         now = self.clock()
