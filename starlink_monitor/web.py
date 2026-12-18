@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import metrics
 from .dish import ACTIONS, SNOW_MELT_MODES
 from .history import RANGES
+from .live import LiveStream
 from .settings import LOOPBACK
 
 log = logging.getLogger("starlink.web")
@@ -108,9 +109,10 @@ class LoginThrottle:
 
 
 class Application:
-    def __init__(self, settings, monitor, clock=time.monotonic):
+    def __init__(self, settings, monitor, clock=time.monotonic, live=None):
         self.settings = settings
         self.monitor = monitor
+        self.live = live
         self.clock = clock
         self.throttle = LoginThrottle(clock)
         self.accounts = [
@@ -131,7 +133,12 @@ class Application:
             log.exception("Request failed")
             status, headers, body = reply("500 Internal Server Error", {"error": "The dashboard hit an unexpected error."})
         start_response(status, headers)
-        return [b"" if environ.get("REQUEST_METHOD") == "HEAD" else body]
+        if isinstance(body, bytes):
+            return [b"" if environ.get("REQUEST_METHOD") == "HEAD" else body]
+        if environ.get("REQUEST_METHOD") == "HEAD":   # a stream nobody will read
+            body.close()
+            return [b""]
+        return body
 
     def respond(self, environ):
         method = environ.get("REQUEST_METHOD", "GET")
@@ -163,6 +170,8 @@ class Application:
                 return reply("200 OK", self.monitor.log_entries())
             if path == "/api/obstruction-map":
                 return reply("200 OK", self.monitor.obstruction_map())
+            if path == "/api/alignment/live" and self.live is not None:
+                return self.live_stream()
             if path == "/metrics":
                 text = metrics.render(self.monitor.status(), self.monitor.counters())
                 return reply("200 OK", text, "text/plain; version=0.0.4")
@@ -251,6 +260,18 @@ class Application:
             return None, self.locked_out(seconds)
         log.warning("Failed sign-in as %r from %s", username, client)
         return None, reply("401 Unauthorized", {"error": "Sign in to Starlink Monitor."}, headers=(CHALLENGE,))
+
+    def live_stream(self):
+        if not self.live.subscribe():
+            return reply("503 Service Unavailable",
+                         {"error": "Too many pages are following the alignment live. Close one and try again."},
+                         headers=(("Retry-After", "5"),))
+        # No Content-Length: the body is a stream. X-Accel-Buffering asks proxies not to hold it back.
+        return "200 OK", [
+            ("Content-Type", "text/event-stream; charset=utf-8"),
+            *SECURITY_HEADERS,
+            ("X-Accel-Buffering", "no"),
+        ], LiveStream(self.live)
 
     @staticmethod
     def locked_out(seconds):

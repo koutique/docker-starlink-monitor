@@ -146,7 +146,23 @@
       <section class="card panel" aria-labelledby="alignment-title" id="alignment">
         <div class="panel-heading">
           <div><h2 id="alignment-title">Alignment</h2><p class="muted" id="alignment-note">Dish positioning data</p></div>
-          <span class="panel-icon"><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg></span>
+          <button class="button live-toggle" id="live-toggle" type="button" aria-pressed="false"
+            title="Follow the dish about ten times a second while you align it"><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg>Live</button>
+        </div>
+        <div class="aim" id="aim" hidden>
+          <svg viewBox="-100 -100 200 200" role="img" aria-labelledby="aim-caption">
+            <circle class="aim-zone" r="21.5"/>
+            <circle class="aim-ring" r="48"/>
+            <circle class="aim-ring" r="67.9"/>
+            <circle class="aim-ring" r="96"/>
+            <path class="aim-axis" d="M-96 0H96M0-96V96"/>
+            <text class="aim-label" x="19.5" y="-3" text-anchor="end">1°</text>
+            <text class="aim-label" x="46" y="-3" text-anchor="end">5°</text>
+            <text class="aim-label" x="65.9" y="-3" text-anchor="end">10°</text>
+            <text class="aim-label" x="94" y="-3" text-anchor="end">20°</text>
+            <circle class="aim-dot" id="aim-dot" r="7" cx="0" cy="0"/>
+          </svg>
+          <p class="muted" id="aim-caption">Where the dish points, seen from behind it. Move the dish until the dot sits in the centre ring: tilt to move it up or down, turn to move it sideways.</p>
         </div>
         <div class="adjustments">
           <div><span>Tilt adjustment</span><strong id="tilt-change">—</strong></div>
